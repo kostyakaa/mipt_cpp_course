@@ -43,7 +43,7 @@ std::unique_ptr<nano_edr::ICondition> MakeTempPathCondition() {
 
 namespace nano_edr {
 
-RuleEngine BuildAgentRules() {
+RuleEngine BuildAgentRules(const EntityModel* model) {
     RuleEngine engine;
 
     auto script_host =
@@ -53,6 +53,8 @@ RuleEngine BuildAgentRules() {
     script_host->AddCondition(MakeScriptHostCondition());
     script_host->AddCondition(MakeTempPathCondition());
     script_host->AddAction("kill_process");
+    script_host->AddAction("quarantine_source");
+    script_host->AddAction("delete_dropped");
     engine.AddRule(std::move(script_host));
 
     auto lolbin =
@@ -116,7 +118,7 @@ RuleEngine BuildAgentRules() {
     startup_paths->Add(std::make_unique<FieldContains>(
         "to", "/start menu/programs/startup/"));
     autostart->AddCondition(std::move(startup_paths));
-    autostart->AddAction("quarantine_file");
+    autostart->AddAction("delete_evidence");
     engine.AddRule(std::move(autostart));
 
     auto ransom =
@@ -129,7 +131,8 @@ RuleEngine BuildAgentRules() {
         std::make_unique<FieldEndsWith>("path", ".locked"));
     locked_paths->Add(std::make_unique<FieldEndsWith>("to", ".locked"));
     ransom->AddCondition(std::move(locked_paths));
-    ransom->AddAction("quarantine_file");
+    ransom->AddAction("kill_process");
+    ransom->AddAction("quarantine_image");
     engine.AddRule(std::move(ransom));
 
     auto beacon = std::make_unique<SequenceRule>(
@@ -155,8 +158,39 @@ RuleEngine BuildAgentRules() {
                     FieldContains("to", "\\Documents\\"),
                     FieldContains("to", "\\Desktop\\")))));
     mass_write->AddAction("kill_process");
-    mass_write->AddAction("quarantine_file");
+    mass_write->AddAction("quarantine_image");
     engine.AddRule(std::move(mass_write));
+
+    auto shell = MakeRule<SequenceRule>(
+        "shell_spawns_script_host", Severity::kHigh, 30000);
+    shell->SetFirst(MakeCondition(AllOfStatic(
+        EventTypeIs({EventType::kProcessStart}),
+        AnyOfStatic(FieldEndsWith("image", "cmd.exe"),
+                    FieldEndsWith("image", "powershell.exe"),
+                    FieldEndsWith("image", "pwsh.exe")))));
+    shell->SetSecond(MakeCondition(AllOfStatic(
+        EventTypeIs({EventType::kProcessStart}),
+        AnyOfStatic(FieldEndsWith("image", "wscript.exe"),
+                    FieldEndsWith("image", "cscript.exe")))));
+    shell->set_child_of_prev(true);
+    shell->SetModel(model);
+    shell->AddAction("kill_process");
+    engine.AddRule(std::move(shell));
+
+    auto dropped = MakeRule<LambdaRule>(
+        "spawned_from_dropped_file", Severity::kHigh,
+        [model](const Event& event) {
+            if (model == nullptr || event.event_type() != EventType::kProcessStart) {
+                return false;
+            }
+            const FileRecord* source = model->FindSpawnSource(event.pid());
+            return source != nullptr && !source->writer_pid.empty() &&
+                   source->writer_pid != event.pid();
+        });
+    dropped->AddAction("kill_process");
+    dropped->AddAction("quarantine_source");
+    dropped->AddAction("delete_dropped");
+    engine.AddRule(std::move(dropped));
 
     return engine;
 }
