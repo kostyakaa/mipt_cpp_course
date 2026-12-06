@@ -15,8 +15,10 @@ bool IsSystemPath(const std::string& path) {
         if (path.size() >= prefix->size()) {
             bool matches = true;
             for (std::size_t index = 0; index < prefix->size(); ++index) {
-                const unsigned char left = static_cast<unsigned char>(path[index]);
-                const unsigned char right = static_cast<unsigned char>((*prefix)[index]);
+                const unsigned char left =
+                    static_cast<unsigned char>(path[index]);
+                const unsigned char right =
+                    static_cast<unsigned char>((*prefix)[index]);
                 if (std::tolower(left) != std::tolower(right)) {
                     matches = false;
                     break;
@@ -34,7 +36,8 @@ void AddFileAction(nano_edr::ResponsePlan* plan, nano_edr::Action action) {
     if (action.path.empty() || IsSystemPath(action.path)) {
         return;
     }
-    if (action.kind == nano_edr::ActionKind::kQuarantineFile && action.to.empty()) {
+    if (action.kind == nano_edr::ActionKind::kQuarantineFile &&
+        action.to.empty()) {
         return;
     }
     plan->Add(std::move(action));
@@ -54,7 +57,8 @@ std::string ResponsePlanner::QuarantinePath(const std::string& path,
         return "";
     }
     const std::size_t separator = path.find_last_of('\\');
-    const std::size_t name_begin = separator == std::string::npos ? 0 : separator + 1;
+    const std::size_t name_begin =
+        separator == std::string::npos ? 0 : separator + 1;
     std::string result = quarantine_dir_;
     if (result.back() != '\\') {
         result += '\\';
@@ -87,12 +91,14 @@ ResponsePlan ResponsePlanner::Plan(const Detection& detection) const {
         } else if (name == "quarantine_source" || name == "quarantine_image") {
             const std::string* path = nullptr;
             if (name == "quarantine_source") {
-                const FileRecord* source = model_->FindSpawnSource(detection.pid);
+                const FileRecord* source =
+                    model_->FindSpawnSource(detection.pid);
                 if (source != nullptr) {
                     path = &source->path;
                 }
             } else {
-                const ProcessRecord* process = model_->FindProcess(detection.pid);
+                const ProcessRecord* process =
+                    model_->FindProcess(detection.pid);
                 if (process != nullptr) {
                     path = &process->image;
                 }
@@ -109,7 +115,8 @@ ResponsePlan ResponsePlanner::Plan(const Detection& detection) const {
             }
         } else if (name == "delete_dropped") {
             for (const std::string& pid : tree) {
-                for (const std::string& path : model_->GetFilesCreatedBy(pid, true)) {
+                for (const std::string& path :
+                     model_->GetFilesCreatedBy(pid, true)) {
                     Action action;
                     action.kind = ActionKind::kDeleteFile;
                     action.path = path;
@@ -119,8 +126,10 @@ ResponsePlan ResponsePlanner::Plan(const Detection& detection) const {
             }
         } else if (name == "delete_evidence") {
             for (const std::unique_ptr<Event>& event : detection.evidence) {
-                const std::string* path = FindField(*event,
-                                                    event->event_type() == EventType::kFileMove ? "to" : "path");
+                const std::string* path = FindField(
+                    *event, event->event_type() == EventType::kFileMove
+                                ? "to"
+                                : "path");
                 if (path == nullptr) {
                     continue;
                 }
@@ -140,18 +149,10 @@ Responder::Responder(OsHandle* os, bool dry_run) : os_(os), dry_run_(dry_run) {}
 void Responder::Execute(const ResponsePlan& plan) {
     for (const Action& action : plan.actions()) {
         ++stats_.planned;
-        bool repeat = false;
-        for (const std::string& target : done_) {
-            if (target == action.target()) {
-                repeat = true;
-                break;
-            }
-        }
-        if (repeat) {
+        if (!done_.insert(action.target()).second) {
             ++stats_.skipped_repeat;
             continue;
         }
-        done_.push_back(action.target());
         if (dry_run_ || os_ == nullptr) {
             std::print("[PLAN] {}\n", ToString(action));
             continue;

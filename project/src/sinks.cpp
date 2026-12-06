@@ -23,8 +23,9 @@ void FileSink::operator()(const Detection& detection) {
 
 void CountingSink::operator()(const Detection& detection) const {
     ++counter_->total;
-    counter_->seen.push_back(SeenAlert{detection.rule, detection.severity,
-                                       detection.ts, detection.pid, detection.actions});
+    counter_->seen.push_back(SeenAlert{
+        detection.rule, detection.severity,
+        detection.ts, detection.pid, detection.actions});
 }
 
 void FanOutSink::Add(AlertSink sink) {
@@ -39,28 +40,25 @@ void FanOutSink::operator()(const Detection& detection) const {
 
 DedupSink::DedupSink(AlertSink inner, uint64_t period_ms,
                      std::size_t* suppressed)
-    : inner_(std::move(inner)), period_ms_(period_ms), suppressed_(suppressed) {}
+    : inner_(std::move(inner)),
+      period_ms_(period_ms),
+      suppressed_(suppressed) {}
 
 void DedupSink::operator()(const Detection& detection) {
     if (period_ms_ == 0) {
         inner_(detection);
         return;
     }
-    for (Entry& entry : entries_) {
-        if (entry.rule != detection.rule || entry.pid != detection.pid) {
-            continue;
+    const DedupKey key{detection.rule, detection.pid};
+    const auto found = first_seen_.find(key);
+    if (found != first_seen_.end() &&
+        detection.ts.ms - found->second <= period_ms_) {
+        if (suppressed_ != nullptr) {
+            ++*suppressed_;
         }
-        if (detection.ts.ms - entry.first_ms <= period_ms_) {
-            if (suppressed_ != nullptr) {
-                ++*suppressed_;
-            }
-            return;
-        }
-        entry.first_ms = detection.ts.ms;
-        inner_(detection);
         return;
     }
-    entries_.push_back({detection.rule, detection.pid, detection.ts.ms});
+    first_seen_[key] = detection.ts.ms;
     inner_(detection);
 }
 
