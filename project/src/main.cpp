@@ -12,6 +12,7 @@
 #include "event_source.h"
 #include "field_traits.h"
 #include "file_source.h"
+#include "os_handle.h"
 #include "os_source.h"
 
 namespace {
@@ -58,7 +59,7 @@ bool ParseArguments(int argc, char** argv, Options* options) {
     return !options->source_path.empty();
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
     Options options;
@@ -81,7 +82,12 @@ int main(int argc, char** argv) {
         if (options.file_source) {
             source = std::make_unique<nano_edr::FileSource>(options.source_path);
         } else {
-            source = std::make_unique<nano_edr::OsSource>(options.source_path);
+            auto handle = nano_edr::OsHandle::Open(options.source_path);
+            if (!handle) {
+                std::print(stderr, "ошибка: {}\n", handle.error().Message());
+                return 1;
+            }
+            source = std::make_unique<nano_edr::OsSource>(std::move(*handle));
         }
         nano_edr::Agent agent(options.quiet, dedup_period_ms);
         nano_edr::FanOutSink targets;
