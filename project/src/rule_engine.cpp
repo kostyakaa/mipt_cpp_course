@@ -10,7 +10,8 @@ void RuleEngine::Subscribe(AlertSink sink) {
     sinks_.push_back(std::move(sink));
 }
 
-Detection RuleEngine::MakeDetection(const IRule& rule, const Event& event) const {
+Detection RuleEngine::MakeDetection(const IRule& rule,
+                                    const Event& event) const {
     Detection detection;
     detection.evidence.push_back(std::make_unique<Event>(event));
     ++copy_stats().evidence_copied;
@@ -32,7 +33,7 @@ void RuleEngine::AddRule(std::unique_ptr<IRule> rule) {
 std::size_t RuleEngine::ProcessEvent(
     const Event& event, std::vector<const IRule*>* fired) {
     std::size_t detection_count = 0;
-    for (const std::unique_ptr<IRule>& rule : rules_) {
+    for (const auto& rule : rules_) {
         if (!rule->Check(event)) {
             continue;
         }
