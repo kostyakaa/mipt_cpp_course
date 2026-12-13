@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "event.h"
 
@@ -26,25 +27,31 @@ nano_edr::EventParts ConvertEvent(const os_event& source) {
     return parts;
 }
 
-}  // namespace
+}
 
 namespace nano_edr {
 
-OsSource::OsSource(const std::string& path) : source_(path) {}
+OsSource::OsSource(OsHandle handle) : source_(std::move(handle)) {}
 
 void OsSource::Run(IEventHandler* handler) {
-    source_.Subscribe(Trampoline, handler);
-    source_.Start();
-
-    os_status status = source_.Wait(100);
-    while (status == OS_TIMEOUT) {
-        handler->OnTick();
-        status = source_.Wait(100);
+    const auto subscription = source_.Subscribe(Trampoline, handler);
+    if (!subscription) {
+        throw std::runtime_error(subscription.error().Message());
+    }
+    const auto start = source_.Start();
+    if (!start) {
+        throw std::runtime_error(start.error().Message());
     }
 
-    if (status != OS_OK) {
-        throw std::runtime_error(
-            std::string("ошибка источника: ") + os_status_str(status));
+    while (true) {
+        const auto result = source_.Wait(100);
+        if (!result) {
+            throw std::runtime_error(result.error().Message());
+        }
+        if (*result == WaitOutcome::kFinished) {
+            return;
+        }
+        handler->OnTick();
     }
 }
 
@@ -65,4 +72,4 @@ void OsSource::Trampoline(const os_event* source,
     }
 }
 
-}  // namespace nano_edr
+}
